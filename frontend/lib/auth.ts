@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { apiUrl } from './config';
+import { apiUrl, apiReachabilityError } from './config';
 
 interface User {
   _id: string;
@@ -52,9 +52,7 @@ async function postAuth(
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error(
-      'Unable to reach the API. Check that NEXT_PUBLIC_API_URL points to the deployed backend and that the service is awake.'
-    );
+    throw new Error(apiReachabilityError());
   }
 
   const data = await readJson(response);

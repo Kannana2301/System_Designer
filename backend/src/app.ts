@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type RequestHandler } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import mongoose from "mongoose";
@@ -38,6 +38,9 @@ app.use(
         return;
       }
 
+      console.warn(
+        `[CORS] Blocked origin "${origin}". Allowed origins: ${env.clientURLs.join(", ")}`
+      );
       callback(
         new HttpError(
           403,
@@ -65,8 +68,9 @@ app.get("/", (_req, res) => {
 });
 
 // Health check must stay outside the rate limiter so Render's probes are never
-// rejected with 429.
-app.get("/api/health", (_req, res) => {
+// rejected with 429. Keep /health as an alias because manually-created Render
+// services are often configured with that path instead of /api/health.
+const healthHandler: RequestHandler = (_req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1;
 
   res.status(databaseConnected ? 200 : 503).json({
@@ -78,7 +82,10 @@ app.get("/api/health", (_req, res) => {
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
   });
-});
+};
+
+app.get("/api/health", healthHandler);
+app.get("/health", healthHandler);
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

@@ -78,4 +78,10 @@ export const validateEnv = (): void => {
       "No AI provider is configured. Set GEMINI_API_KEY (or GROQ_API_KEY with AI_PROVIDER=groq); AI generation endpoints will fail."
     );
   }
+
+  if (env.isProduction && /localhost|127\.0\.0\.1/i.test(env.clientURL)) {
+    console.warn(
+      `CLIENT_URL is still "${env.clientURL}" in production. Set it to the exact Vercel origin (for example https://frontend-delta-self-43.vercel.app) or browser requests will be blocked by CORS.`
+    );
+  }
 };

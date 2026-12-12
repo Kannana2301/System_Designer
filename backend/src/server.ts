@@ -11,7 +11,7 @@ const startServer = async () => {
       console.log(
         `System Designer API running on port ${env.port} (${env.nodeEnv})`
       );
-      console.log(`Health check: /api/health`);
+      console.log(`Health check: /api/health (alias: /health)`);
       console.log(`Allowed frontend origin(s): ${env.clientURLs.join(", ")}`);
     });
 

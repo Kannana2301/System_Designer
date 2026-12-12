@@ -110,6 +110,31 @@ Deploy the frontend, then set Render's `CLIENT_URL` to the deployed frontend
 origin exactly (scheme included, no trailing slash) and redeploy the backend.
 If you use a custom frontend domain, add it to `CLIENT_URL` or `CLIENT_URLS`.
 
+### Verify production connectivity
+
+`NEXT_PUBLIC_*` variables are compiled into the frontend bundle. Setting the
+variable in Vercel does **not** update an existing deployment; redeploy after
+changing it. Confirm the variable is present for the environment you are
+viewing (Production and, if used, Preview).
+
+1. Confirm the API is live:
+   `https://YOUR_RENDER_SERVICE.onrender.com/api/health` should return
+   `"database":"connected"`. The shorter `/health` path is also supported.
+2. Confirm CORS for the deployed frontend:
+   ```powershell
+   curl.exe -i -X OPTIONS https://YOUR_RENDER_SERVICE.onrender.com/api/auth/login `
+     -H "Origin: https://YOUR_VERCEL_APP.vercel.app" `
+     -H "Access-Control-Request-Method: POST"
+   ```
+   The response must include
+   `access-control-allow-origin: https://YOUR_VERCEL_APP.vercel.app`.
+3. Check the Render startup log for
+   `Allowed frontend origin(s): ...`; it must include the exact Vercel origin.
+4. If the frontend still reports `Unable to reach the API`, open the deployed
+   site's browser console. The error now prints the API URL the bundle is
+   using. If it is `http://localhost:8000`, the frontend was built without
+   `NEXT_PUBLIC_API_URL` (or with the wrong environment scope).
+
 ### AI latency and provider choice
 
 - Gemini requests are fast-first: `gemini-3.6-flash`, then
@@ -136,6 +161,24 @@ If you use a custom frontend domain, add it to `CLIENT_URL` or `CLIENT_URLS`.
 - **401 errors immediately after opening the dashboard** – You are not signed
   in or the stored token is stale; log in again. The dashboard and project
   pages redirect to `/login` when no token is present.
+- **`Unable to reach the API` in the deployed frontend** – The browser cannot
+  complete the request to the backend. Check in this order: the Render service
+  is awake; `NEXT_PUBLIC_API_URL` was set before the Vercel build and points to
+  the `onrender.com` URL; the variable is scoped to the environment being
+  viewed; and `CLIENT_URL` on Render exactly matches the Vercel origin. A hard
+  refresh is not enough because the API URL is baked into the JS bundle;
+  redeploy the frontend.
+- **Render logs show `GET /health 404`** – The backend serves both `/health`
+  and `/api/health`, so a 404 means the request reached a different service or
+  an old build is still running. Confirm the service URL and redeploy the
+  backend.
+- **Render logs show repeated `GET /v1/models 404`** – This API does not serve
+  `/v1/models` and is not OpenAI-compatible. The request comes from outside the
+  app: usually a Render health-check path, an uptime monitor, or an
+  OpenAI-compatible client whose base URL was set to this backend. Set the
+  health-check path to `/api/health` (or `/health`) and remove this URL from
+  any OpenAI client. Unknown routes are now logged with their `Origin` and
+  `User-Agent` (once per path per minute) so the caller can be identified.
 - **`GEMINI_API_KEY is not configured` in Render logs** – Authentication and
   project CRUD still work, but AI generation is disabled until the key is set.
 - **AI generation fails with a model error** – Set `GEMINI_MODEL` to a model

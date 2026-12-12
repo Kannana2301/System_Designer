@@ -1,4 +1,4 @@
-import { apiUrl } from './config';
+import { apiUrl, apiReachabilityError } from './config';
 import { useAuth } from './auth';
 
 interface ApiErrorBody {
@@ -43,9 +43,7 @@ async function fetchWithAuth<T>(
       },
     });
   } catch {
-    throw new Error(
-      'Unable to reach the API. Check that NEXT_PUBLIC_API_URL points to the deployed backend and that the service is awake.'
-    );
+    throw new Error(apiReachabilityError());
   }
 
   const data: ApiErrorBody = await parseResponseBody(response);
@@ -173,15 +171,21 @@ async function streamChatResponse(
 ): Promise<void> {
   const token = useAuth.getState().token;
 
-  const response = await fetch(apiUrl(`/api/projects/${projectId}/chat/stream`), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
-    },
-    body: JSON.stringify({ message }),
-    signal,
-  });
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(`/api/projects/${projectId}/chat/stream`), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({ message }),
+      signal,
+    });
+  } catch (error: any) {
+    if (error?.name === 'AbortError') throw error;
+    throw new Error(apiReachabilityError());
+  }
 
   if (!response.ok) {
     const raw = await response.text().catch(() => '');

@@ -10,7 +10,41 @@ export class HttpError extends Error {
   }
 }
 
+// Internet-exposed services receive a constant trickle of requests for paths
+// that do not exist (health probes, scanners, misconfigured clients). Log each
+// method+path at most once per minute so a bad client or health-check path can
+// be identified from the Render logs without flooding them.
+const notFoundLogIntervalMs = 60_000;
+const notFoundLogTimes = new Map<string, number>();
+
+function shouldLogNotFound(key: string): boolean {
+  const now = Date.now();
+  const lastLogged = notFoundLogTimes.get(key) ?? 0;
+
+  if (now - lastLogged < notFoundLogIntervalMs) {
+    return false;
+  }
+
+  notFoundLogTimes.set(key, now);
+
+  if (notFoundLogTimes.size > 200) {
+    for (const [route, loggedAt] of notFoundLogTimes) {
+      if (now - loggedAt >= notFoundLogIntervalMs) {
+        notFoundLogTimes.delete(route);
+      }
+    }
+  }
+
+  return true;
+}
+
 export const notFoundHandler: RequestHandler = (req, res) => {
+  if (shouldLogNotFound(`${req.method} ${req.path}`)) {
+    console.warn(
+      `[404] ${req.method} ${req.originalUrl} origin="${req.get("origin") ?? "-"}" ua="${req.get("user-agent") ?? "-"}"`
+    );
+  }
+
   res.status(404).json({
     success: false,
     message: `Route not found: ${req.method} ${req.originalUrl}`,
