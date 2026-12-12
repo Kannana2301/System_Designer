@@ -165,7 +165,93 @@ export const architectureApi = {
     }),
 };
 
+async function streamChatResponse(
+  projectId: string,
+  message: string,
+  onDelta: (chunk: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const token = useAuth.getState().token;
+
+  const response = await fetch(apiUrl(`/api/projects/${projectId}/chat/stream`), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify({ message }),
+    signal,
+  });
+
+  if (!response.ok) {
+    const raw = await response.text().catch(() => '');
+    let body: any = {};
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = { message: raw.replace(/<[^>]+>/g, ' ').trim() };
+    }
+    const error: any = new Error(
+      body.message || `Stream request failed with status ${response.status}`
+    );
+    error.status = response.status;
+    throw error;
+  }
+
+  if (!response.body) throw new Error('Streaming is not supported by this browser');
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    buffer = buffer.replace(/\r\n/g, '\n');
+
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary !== -1) {
+      const rawEvent = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+
+      const data = rawEvent
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trim())
+        .join('\n');
+
+      if (data) {
+        let payload: any;
+        try {
+          payload = JSON.parse(data);
+        } catch {
+          payload = null;
+        }
+
+        if (payload?.type === 'delta' && payload.content) {
+          onDelta(payload.content as string);
+        } else if (payload?.type === 'error') {
+          throw new Error(payload.message || 'AI streaming failed');
+        } else if (payload?.type === 'done') {
+          return;
+        }
+      }
+
+      boundary = buffer.indexOf('\n\n');
+    }
+  }
+}
+
 export const chatApi = {
+  streamMessage: (
+    projectId: string,
+    message: string,
+    onDelta: (chunk: string) => void,
+    signal?: AbortSignal
+  ) => streamChatResponse(projectId, message, onDelta, signal),
+
   sendMessage: (projectId: string, message: string) =>
     fetchWithAuth<{ success: boolean; data: { message: { role: string; content: string } } }>(`/api/projects/${projectId}/chat`, {
       method: 'POST',

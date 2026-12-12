@@ -39,9 +39,11 @@ export const generateTechStack = async (
       return;
     }
 
-    let techStack = await TechStack.findOne({ projectId: project._id });
-
-    const analysis = await Analysis.findOne({ projectId: project._id });
+    const [existingTechStack, analysis] = await Promise.all([
+      TechStack.findOne({ projectId: project._id }),
+      Analysis.findOne({ projectId: project._id }).lean(),
+    ]);
+    let techStack = existingTechStack;
 
     const analysisData = analysis
       ? {

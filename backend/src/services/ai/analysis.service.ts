@@ -44,10 +44,18 @@ Experience Level: ${experienceLevel}
 
 Provide a complete project analysis as JSON.`;
 
-  const rawResponse = await generateAIResponse([
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: userPrompt },
-  ]);
+  const rawResponse = await generateAIResponse(
+    [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: userPrompt },
+    ],
+    {
+      json: true,
+      maxOutputTokens: 2048,
+      temperature: 0.2,
+      timeoutMs: 30_000,
+    }
+  );
 
   const parsedResponse = parseAiJsonResponse(rawResponse);
   if (!parsedResponse) {

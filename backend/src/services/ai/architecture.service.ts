@@ -103,78 +103,21 @@ The architecture should reflect the actual technology choices and project requir
   return prompt;
 }
 
-class RateLimiter {
-  private tokens: number;
-  private lastRefill: number;
-  private readonly capacity: number;
-  private readonly refillRate: number;
-
-  constructor(capacity = 10, refillRate = 0.5) {
-    this.capacity = capacity;
-    this.tokens = capacity;
-    this.refillRate = refillRate;
-    this.lastRefill = Date.now();
-  }
-
-  async acquire(): Promise<void> {
-    while (true) {
-      this.refill();
-      if (this.tokens >= 1) {
-        this.tokens -= 1;
-        return;
-      }
-      const waitMs = Math.ceil((1 - this.tokens) / this.refillRate * 1000);
-      await new Promise(resolve => setTimeout(resolve, waitMs));
-    }
-  }
-
-  private refill(): void {
-    const now = Date.now();
-    const elapsedSeconds = (now - this.lastRefill) / 1000;
-    this.tokens = Math.min(this.capacity, this.tokens + elapsedSeconds * this.refillRate);
-    this.lastRefill = now;
-  }
-}
-
-const aiRateLimiter = new RateLimiter(5, 0.3);
-
-async function generateWithRetry(prompt: string, maxRetries = 5): Promise<string> {
-  await aiRateLimiter.acquire();
-  
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      console.log(`Attempting AI generation (attempt ${attempt + 1}/${maxRetries + 1})...`);
-      const result = await Promise.race([
-        generateAIResponse([
+async function generateWithRetry(prompt: string): Promise<string> {
+  // Model fallback and timeouts are handled inside the AI provider. Retrying
+  // here multiplied latency (up to 4 models x 60s + backoff) without helping.
+  return generateAIResponse(
+    [
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: prompt },
-    ]),
-        new Promise<string>((_, reject) => 
-          setTimeout(() => reject(new Error("AI request timeout after 60s")), 60000)
-        )
-      ]);
-      console.log("AI generation successful");
-      return result;
-    } catch (error: any) {
-      console.error(`Attempt ${attempt + 1} failed:`, error.message);
-      const isRateLimit = error?.status === 429 || error?.error?.code === "rate_limit_exceeded";
-      
-      if (isRateLimit && attempt < maxRetries) {
-        const retryAfter = error?.headers?.["retry-after"] || 
-                          error?.error?.message?.match(/try again in (\d+)/)?.[1] || "30";
-        const baseWait = Math.min(parseInt(retryAfter) * 1000, 60000);
-        const backoffMs = Math.min(
-          baseWait * Math.pow(2, attempt) + Math.random() * 5000,
-          120000
-        );
-        console.warn(`Rate limited (attempt ${attempt + 1}/${maxRetries + 1}), waiting ${Math.round(backoffMs/1000)}s`);
-        await new Promise(resolve => setTimeout(resolve, backoffMs));
-        continue;
-      }
-      throw error;
+    ],
+    {
+      json: true,
+      maxOutputTokens: 4096,
+      temperature: 0.2,
+      timeoutMs: 40_000,
     }
-  }
-  throw new Error("Max retries exceeded");
+  );
 }
 
 function cleanJsonString(str: string): string {

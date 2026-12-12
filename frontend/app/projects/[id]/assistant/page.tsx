@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, memo } from 'react';
 import { ProjectNotFound } from '@/components/project-not-found';
 import { MessageSquare, Send, Sparkles, User, Bot } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -32,7 +32,7 @@ async function sendChatMessage(projectId: string, message: string): Promise<stri
     return 'Sorry, I encountered an error. Please try again.';
   }
 }
-function Markdown({ content }: { content: string }) {
+const Markdown = memo(function Markdown({ content }: { content: string }) {
   const lines = content.split('\n');
   const renderedElements: React.ReactNode[] = [];
   
@@ -108,7 +108,7 @@ function Markdown({ content }: { content: string }) {
   flushList(lines.length);
 
   return <div className="space-y-1">{renderedElements}</div>;
-}
+});
 
 export default function AssistantPage({
   params,
@@ -121,31 +121,52 @@ export default function AssistantPage({
 
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [project?.chat, thinking]);
+  }, [project?.chat, thinking, streamingText]);
 
   if (!project) return <ProjectNotFound />;
 
-  const handleSend = (text?: string) => {
+  const handleSend = async (text?: string) => {
     const content = text || input.trim();
-    if (!content) return;
+    if (!content || thinking || streamingText) return;
 
     addChatMessage(id, 'user', content);
     setInput('');
     setThinking(true);
+    setStreamingText('');
 
-    sendChatMessage(id, content).then((response) => {
-      addChatMessage(id, 'assistant', response);
+    let fullResponse = '';
+
+    try {
+      await chatApi.streamMessage(id, content, (chunk) => {
+        fullResponse += chunk;
+        setThinking(false);
+        setStreamingText(fullResponse);
+      });
+
+      if (fullResponse.trim()) {
+        addChatMessage(id, 'assistant', fullResponse);
+      }
+    } catch (error: any) {
+      if (fullResponse.trim()) {
+        addChatMessage(id, 'assistant', fullResponse);
+      } else if (error?.status === 404 || error?.status === 405) {
+        // Older deployments may not expose the streaming endpoint.
+        const response = await sendChatMessage(id, content);
+        addChatMessage(id, 'assistant', response);
+      } else {
+        addChatMessage(id, 'assistant', 'Sorry, I encountered an error. Please try again.');
+      }
+    } finally {
       setThinking(false);
-    }).catch(() => {
-      addChatMessage(id, 'assistant', 'Sorry, I encountered an error. Please try again.');
-      setThinking(false);
-    });
+      setStreamingText('');
+    }
   };
 
   return (
@@ -195,7 +216,18 @@ export default function AssistantPage({
             </div>
           ))}
 
-          {thinking && (
+          {streamingText && (
+            <div className="flex gap-3 animate-fade-in">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <Bot className="h-4 w-4" />
+              </div>
+              <Card className="max-w-[80%] bg-card px-4 py-3">
+                <Markdown content={streamingText} />
+              </Card>
+            </div>
+          )}
+
+          {thinking && !streamingText && (
             <div className="flex gap-3 animate-fade-in">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <Bot className="h-4 w-4" />
@@ -213,7 +245,7 @@ export default function AssistantPage({
       </div>
 
       {/* Suggested questions */}
-      {project.chat.length <= 1 && !thinking && (
+      {project.chat.length <= 1 && !thinking && !streamingText && (
         <div className="shrink-0 border-t border-border px-6 py-4">
           <div className="mx-auto max-w-3xl">
             <p className="mb-2 text-xs font-medium text-muted-foreground">Suggested questions</p>
@@ -251,7 +283,7 @@ export default function AssistantPage({
             size="icon"
             className="h-11 w-11 shrink-0"
             onClick={() => handleSend()}
-            disabled={!input.trim() || thinking}
+            disabled={!input.trim() || thinking || Boolean(streamingText)}
           >
             <Send className="h-4 w-4" />
           </Button>

@@ -15,32 +15,29 @@ export const generateRoadmapHandler = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "Project not found" });
     }
 
-    let analysisData = undefined;
-    if (project.analysisId) {
-      const analysis = await Analysis.findById(project.analysisId);
-      if (analysis) {
-        analysisData = {
+    const [analysis, techStack] = await Promise.all([
+      project.analysisId ? Analysis.findById(project.analysisId).lean() : null,
+      project.techStackId ? TechStack.findById(project.techStackId).lean() : null,
+    ]);
+
+    const analysisData = analysis
+      ? {
           summary: analysis.summary,
           mainFeatures: analysis.mainFeatures,
           technicalComplexity: analysis.technicalComplexity,
           estimatedPhases: analysis.estimatedPhases,
-        };
-      }
-    }
+        }
+      : undefined;
 
-    let techStackData = undefined;
-    if (project.techStackId) {
-      const techStack = await TechStack.findById(project.techStackId);
-      if (techStack) {
-        techStackData = {
+    const techStackData = techStack
+      ? {
           frontend: techStack.frontend,
           backend: techStack.backend,
           database: techStack.database,
           authentication: techStack.authentication,
           otherServices: techStack.otherServices,
-        };
-      }
-    }
+        }
+      : undefined;
 
     const roadmapData = await generateRoadmap(
       project.name,

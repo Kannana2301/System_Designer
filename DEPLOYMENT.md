@@ -70,9 +70,13 @@ Set these environment variables in Render (Blueprint: **Environment**):
 | `JWT_SECRET` | A long random secret; must be at least 32 characters in production (required) |
 | `CLIENT_URL` | The deployed frontend origin, for example `https://your-app.vercel.app` |
 | `CLIENT_URLS` | Optional comma-separated extra allowed origins (preview/custom domains) |
-| `GEMINI_API_KEY` | Gemini API key; required for AI analysis, roadmap, architecture, and chat |
-| `GEMINI_MODEL` | Optional model override, for example `gemini-3.8-flash` |
-| `AI_PROVIDER` | Optional: `gemini` (default) |
+| `GEMINI_API_KEY` | Gemini API key; required for AI analysis, roadmap, architecture, and chat when using Gemini |
+| `GEMINI_MODEL` | Optional model override. Default is fast-first: `gemini-3.6-flash`, then `gemini-3.1-flash-lite` |
+| `AI_PROVIDER` | Optional: `gemini` (default) or `groq` |
+| `AI_THINKING_BUDGET` | Optional; defaults to `0` (disables Gemini 3.x thinking for lower latency). Use `-1` to let the model decide |
+| `AI_REQUEST_TIMEOUT_MS` | Optional; total per-request time budget across model fallbacks (default `45000`) |
+| `GROQ_API_KEY` | Optional Groq API key; enables the faster Groq provider |
+| `GROQ_MODEL` | Optional Groq model override, for example `llama-3.3-70b-versatile` |
 
 The backend validates `MONGODB_URI` and `JWT_SECRET` at startup and exits with
 an actionable message if either is missing, rather than failing later on the
@@ -106,6 +110,21 @@ Deploy the frontend, then set Render's `CLIENT_URL` to the deployed frontend
 origin exactly (scheme included, no trailing slash) and redeploy the backend.
 If you use a custom frontend domain, add it to `CLIENT_URL` or `CLIENT_URLS`.
 
+### AI latency and provider choice
+
+- Gemini requests are fast-first: `gemini-3.6-flash`, then
+  `gemini-3.1-flash-lite`, then `gemini-3.5-flash-lite`, then
+  `gemini-3.8-flash`. The total request deadline is shared across fallbacks.
+- `AI_THINKING_BUDGET=0` disables Gemini 3.x hidden reasoning. Leaving thinking
+  enabled can consume the output budget and add tens of seconds to structured
+  JSON requests.
+- Chat responses stream through `POST /api/projects/:id/chat/stream`, so the
+  first text appears immediately instead of waiting for the full answer.
+- To use Groq instead, set `AI_PROVIDER=groq` and `GROQ_API_KEY`. Start with
+  `GROQ_MODEL=llama-3.3-70b-versatile` for balanced quality/latency, or
+  `llama-3.1-8b-instant` when the fastest possible output matters more.
+  Groq is optional; Gemini remains the default with no extra configuration.
+
 ## 4. Troubleshooting
 
 - **`Cannot find module .../backend/dist/server.js`** – The backend build
@@ -120,6 +139,7 @@ If you use a custom frontend domain, add it to `CLIENT_URL` or `CLIENT_URLS`.
 - **`GEMINI_API_KEY is not configured` in Render logs** – Authentication and
   project CRUD still work, but AI generation is disabled until the key is set.
 - **AI generation fails with a model error** – Set `GEMINI_MODEL` to a model
-  available to your key (for example `gemini-3.8-flash`).
+  available to your key (for example `gemini-3.6-flash`). If `AI_PROVIDER=groq`,
+  check `GROQ_API_KEY` and `GROQ_MODEL` instead.
 - **Health check returns 503** – The service is running but MongoDB is not
   connected. Verify `MONGODB_URI`, then check the Atlas IP allowlist.

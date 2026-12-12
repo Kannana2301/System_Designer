@@ -11,6 +11,11 @@ const toList = (value?: string): string[] =>
     .filter(Boolean)
     .map(trimTrailingSlash);
 
+const toNumber = (value: string | undefined, fallback: number): number => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
 const clientURL = trimTrailingSlash(
   process.env.CLIENT_URL || "http://localhost:3000"
 );
@@ -33,9 +38,15 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET || "",
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() || "",
   geminiModels: toList(process.env.GEMINI_MODEL || process.env.GEMINI_MODELS),
+  groqApiKey: process.env.GROQ_API_KEY?.trim() || "",
+  groqModels: toList(process.env.GROQ_MODEL || process.env.GROQ_MODELS),
+  // 0 disables "thinking" for Gemini 3.x/4.x. Thinking tokens count toward
+  // maxOutputTokens and are the main hidden source of latency/truncated JSON.
+  aiThinkingBudget: toNumber(process.env.AI_THINKING_BUDGET, 0),
+  aiRequestTimeoutMs: toNumber(process.env.AI_REQUEST_TIMEOUT_MS, 45_000),
   clientURL,
   clientURLs,
-  aiProvider: process.env.AI_PROVIDER || "gemini",
+  aiProvider: (process.env.AI_PROVIDER || "gemini").trim().toLowerCase(),
 };
 
 /**
@@ -62,9 +73,9 @@ export const validateEnv = (): void => {
     );
   }
 
-  if (!env.geminiApiKey) {
+  if (!env.geminiApiKey && !env.groqApiKey) {
     console.warn(
-      "GEMINI_API_KEY is not configured. Authentication and project CRUD will work, but AI generation endpoints will fail."
+      "No AI provider is configured. Set GEMINI_API_KEY (or GROQ_API_KEY with AI_PROVIDER=groq); AI generation endpoints will fail."
     );
   }
 };

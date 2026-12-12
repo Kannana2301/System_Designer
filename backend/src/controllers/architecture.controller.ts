@@ -41,42 +41,32 @@ export const generateArchitectureHandler = async (
       return;
     }
 
-    let analysisData = undefined;
-    if (project.analysisId) {
-      const analysis = await Analysis.findById(project.analysisId);
-      if (analysis) {
-        analysisData = {
+    const [analysis, techStack, roadmap] = await Promise.all([
+      project.analysisId ? Analysis.findById(project.analysisId).lean() : null,
+      project.techStackId ? TechStack.findById(project.techStackId).lean() : null,
+      project.roadmapId ? Roadmap.findById(project.roadmapId).lean() : null,
+    ]);
+
+    const analysisData = analysis
+      ? {
           summary: analysis.summary,
           mainFeatures: analysis.mainFeatures,
           technicalComplexity: analysis.technicalComplexity,
           estimatedPhases: analysis.estimatedPhases,
-        };
-      }
-    }
+        }
+      : undefined;
 
-    let techStackData = undefined;
-    if (project.techStackId) {
-      const techStack = await TechStack.findById(project.techStackId);
-      if (techStack) {
-        techStackData = {
+    const techStackData = techStack
+      ? {
           frontend: techStack.frontend,
           backend: techStack.backend,
           database: techStack.database,
           authentication: techStack.authentication,
           otherServices: techStack.otherServices,
-        };
-      }
-    }
+        }
+      : undefined;
 
-    let roadmapData = undefined;
-    if (project.roadmapId) {
-      const roadmap = await Roadmap.findById(project.roadmapId);
-      if (roadmap) {
-        roadmapData = {
-          phases: roadmap.phases,
-        };
-      }
-    }
+    const roadmapData = roadmap ? { phases: roadmap.phases } : undefined;
 
     const architectureData = await generateArchitecture(
       project.name,

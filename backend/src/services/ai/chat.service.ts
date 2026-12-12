@@ -1,4 +1,4 @@
-import { generateAIResponse } from "./index.js";
+import { generateAIResponse, streamAIResponse } from "./index.js";
 import { Analysis } from "../../models/Analysis.js";
 import { TechStack } from "../../models/TechStack.js";
 import { Roadmap } from "../../models/Roadmap.js";
@@ -79,61 +79,60 @@ async function buildProjectContext(projectId: string): Promise<ProjectContext> {
     },
   };
 
-  if (project.analysisId) {
-    const analysis = await Analysis.findById(project.analysisId).lean();
-    if (analysis) {
-      context.analysis = {
-        summary: analysis.summary,
-        technicalComplexity: analysis.technicalComplexity,
-        mainFeatures: analysis.mainFeatures,
-        targetUsers: analysis.targetUsers,
-        functionalRequirements: analysis.functionalRequirements,
-        nonFunctionalRequirements: analysis.nonFunctionalRequirements,
-      };
-    }
+  // Fetch all related documents concurrently instead of four sequential round
+  // trips before the model request even starts.
+  const [analysis, techStack, roadmap, architecture] = await Promise.all([
+    project.analysisId ? Analysis.findById(project.analysisId).lean() : null,
+    project.techStackId ? TechStack.findById(project.techStackId).lean() : null,
+    project.roadmapId ? Roadmap.findById(project.roadmapId).lean() : null,
+    project.architectureId
+      ? Architecture.findById(project.architectureId).lean()
+      : null,
+  ]);
+
+  if (analysis) {
+    context.analysis = {
+      summary: analysis.summary,
+      technicalComplexity: analysis.technicalComplexity,
+      mainFeatures: analysis.mainFeatures,
+      targetUsers: analysis.targetUsers,
+      functionalRequirements: analysis.functionalRequirements,
+      nonFunctionalRequirements: analysis.nonFunctionalRequirements,
+    };
   }
 
-  if (project.techStackId) {
-    const techStack = await TechStack.findById(project.techStackId).lean();
-    if (techStack) {
-      context.techStack = {
-        frontend: techStack.frontend,
-        backend: techStack.backend,
-        database: techStack.database,
-        authentication: techStack.authentication,
-        otherServices: techStack.otherServices,
-      };
-    }
+  if (techStack) {
+    context.techStack = {
+      frontend: techStack.frontend,
+      backend: techStack.backend,
+      database: techStack.database,
+      authentication: techStack.authentication,
+      otherServices: techStack.otherServices,
+    };
   }
 
-  if (project.roadmapId) {
-    const roadmap = await Roadmap.findById(project.roadmapId).lean();
-    if (roadmap) {
-      context.roadmap = {
-        phases: roadmap.phases,
-        statistics: roadmap.statistics,
-      };
-    }
+  if (roadmap) {
+    context.roadmap = {
+      phases: roadmap.phases,
+      statistics: roadmap.statistics,
+    };
   }
 
-  if (project.architectureId) {
-    const architecture = await Architecture.findById(project.architectureId).lean();
-    if (architecture) {
-      context.architecture = {
-        nodes: architecture.nodes.map((n) => ({
-          id: n.id,
-          label: n.label,
-          description: n.description,
-          technology: n.technology,
-          category: n.category,
-        })),
-        edges: architecture.edges.map((e) => ({
-          source: e.source,
-          target: e.target,
-          label: e.label,
-        })),
-      };
-    }
+  if (architecture) {
+    context.architecture = {
+      nodes: architecture.nodes.map((n) => ({
+        id: n.id,
+        label: n.label,
+        description: n.description,
+        technology: n.technology,
+        category: n.category,
+      })),
+      edges: architecture.edges.map((e) => ({
+        source: e.source,
+        target: e.target,
+        label: e.label,
+      })),
+    };
   }
 
   return context;
@@ -261,7 +260,7 @@ parts.push(
   return parts.join("\n");
 }
 
-async function getRecentChatHistory(projectId: string, userId: string, limit = 10): Promise<ChatMessage[]> {
+async function getRecentChatHistory(projectId: string, userId: string, limit = 8): Promise<ChatMessage[]> {
   const chat = await Chat.findOne({ projectId, userId }).lean();
   if (!chat || !chat.messages?.length) {
     return [];
@@ -270,27 +269,33 @@ async function getRecentChatHistory(projectId: string, userId: string, limit = 1
   return recent.map((m) => ({ role: m.role, content: m.content }));
 }
 
-export async function sendMessage(
+async function buildChatMessages(
   projectId: string,
   userId: string,
   userMessage: string
-): Promise<{ response: string; chat: any }> {
-  const context = await buildProjectContext(projectId);
-  const history = await getRecentChatHistory(projectId, userId);
+) {
+  const [context, history] = await Promise.all([
+    buildProjectContext(projectId),
+    getRecentChatHistory(projectId, userId),
+  ]);
 
-  const systemPrompt = buildSystemPrompt(context);
-
-  const messages = [
-    { role: "system" as const, content: systemPrompt },
+  return [
+    { role: "system" as const, content: buildSystemPrompt(context) },
     ...history,
     { role: "user" as const, content: userMessage },
   ];
+}
 
-  let aiResponse = await generateAIResponse(messages);
+function cleanChatResponse(text: string): string {
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
 
-  // Remove <think>...</think> blocks from response
-  aiResponse = aiResponse.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-
+async function persistChatExchange(
+  projectId: string,
+  userId: string,
+  userMessage: string,
+  aiResponse: string
+) {
   let chat = await Chat.findOne({ projectId, userId });
   if (!chat) {
     chat = new Chat({ projectId, userId, messages: [] });
@@ -302,11 +307,61 @@ export async function sendMessage(
   );
 
   await chat.save();
+  return chat;
+}
 
-  return {
-    response: aiResponse,
-    chat,
-  };
+export async function sendMessage(
+  projectId: string,
+  userId: string,
+  userMessage: string
+): Promise<{ response: string; chat: any }> {
+  const messages = await buildChatMessages(projectId, userId, userMessage);
+
+  const aiResponse = cleanChatResponse(
+    await generateAIResponse(messages, {
+      maxOutputTokens: 1200,
+      temperature: 0.4,
+      timeoutMs: 45_000,
+    })
+  );
+
+  if (!aiResponse) {
+    throw new Error("AI service returned an empty response");
+  }
+
+  const chat = await persistChatExchange(
+    projectId,
+    userId,
+    userMessage,
+    aiResponse
+  );
+
+  return { response: aiResponse, chat };
+}
+
+export async function* streamMessage(
+  projectId: string,
+  userId: string,
+  userMessage: string
+): AsyncGenerator<string> {
+  const messages = await buildChatMessages(projectId, userId, userMessage);
+
+  let fullResponse = "";
+  for await (const chunk of streamAIResponse(messages, {
+    maxOutputTokens: 1200,
+    temperature: 0.4,
+    timeoutMs: 45_000,
+  })) {
+    fullResponse += chunk;
+    yield chunk;
+  }
+
+  const aiResponse = cleanChatResponse(fullResponse);
+  if (!aiResponse) {
+    throw new Error("AI service returned an empty response");
+  }
+
+  await persistChatExchange(projectId, userId, userMessage, aiResponse);
 }
 
 export async function getChatHistory(projectId: string, userId: string): Promise<ChatMessage[]> {

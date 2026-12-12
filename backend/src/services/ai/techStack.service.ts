@@ -86,10 +86,18 @@ Estimated Phases: ${analysis.estimatedPhases}`;
 
   contextPrompt += `\n\nProvide a complete technology stack recommendation as JSON.`;
 
-  const rawResponse = await generateAIResponse([
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: contextPrompt },
-  ]);
+  const rawResponse = await generateAIResponse(
+    [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: contextPrompt },
+    ],
+    {
+      json: true,
+      maxOutputTokens: 3000,
+      temperature: 0.2,
+      timeoutMs: 30_000,
+    }
+  );
 
   const parsedResponse = parseAiJsonResponse(rawResponse);
   if (!parsedResponse) {
