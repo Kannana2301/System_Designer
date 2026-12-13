@@ -1,4 +1,5 @@
 import { generateAIResponse, streamAIResponse } from "./index.js";
+import { Project } from "../../models/Project.js";
 import { Analysis } from "../../models/Analysis.js";
 import { TechStack } from "../../models/TechStack.js";
 import { Roadmap } from "../../models/Roadmap.js";
@@ -64,7 +65,9 @@ interface ChatMessage {
 }
 
 async function buildProjectContext(projectId: string): Promise<ProjectContext> {
-  const project = await (await import("../../models/Project.js")).Project.findById(projectId).lean();
+  const project = await Project.findById(projectId)
+    .select("name description type experienceLevel progress analysisId techStackId roadmapId architectureId")
+    .lean();
   if (!project) {
     throw new Error("Project not found");
   }
@@ -80,13 +83,28 @@ async function buildProjectContext(projectId: string): Promise<ProjectContext> {
   };
 
   // Fetch all related documents concurrently instead of four sequential round
-  // trips before the model request even starts.
+  // trips before the model request even starts. Only the fields used in the
+  // prompt are loaded to keep the response small.
   const [analysis, techStack, roadmap, architecture] = await Promise.all([
-    project.analysisId ? Analysis.findById(project.analysisId).lean() : null,
-    project.techStackId ? TechStack.findById(project.techStackId).lean() : null,
-    project.roadmapId ? Roadmap.findById(project.roadmapId).lean() : null,
+    project.analysisId
+      ? Analysis.findById(project.analysisId)
+          .select("summary technicalComplexity mainFeatures targetUsers functionalRequirements nonFunctionalRequirements")
+          .lean()
+      : null,
+    project.techStackId
+      ? TechStack.findById(project.techStackId)
+          .select("frontend.name frontend.reason backend.name backend.reason database.name database.reason authentication.name authentication.reason otherServices.name otherServices.reason")
+          .lean()
+      : null,
+    project.roadmapId
+      ? Roadmap.findById(project.roadmapId)
+          .select("phases.phaseNumber phases.title phases.difficulty phases.tasks.status phases.tasks.title statistics")
+          .lean()
+      : null,
     project.architectureId
-      ? Architecture.findById(project.architectureId).lean()
+      ? Architecture.findById(project.architectureId)
+          .select("nodes.id nodes.label nodes.category nodes.technology edges.source edges.target edges.label")
+          .lean()
       : null,
   ]);
 
@@ -138,18 +156,21 @@ async function buildProjectContext(projectId: string): Promise<ProjectContext> {
   return context;
 }
 
+const clip = (value: string, max: number): string =>
+  value.length > max ? `${value.slice(0, max)}...` : value;
+
+const clipList = (items: string[], max: number): string =>
+  items.slice(0, max).join(", ");
+
 function buildSystemPrompt(context: ProjectContext): string {
   const parts: string[] = [
-    "You are an expert AI project assistant for a specific software development project.",
-    "You have full access to the project's context including its analysis, tech stack, roadmap, tasks, and architecture.",
-    "CRITICAL: You MUST answer EVERY question using ONLY the provided project context below.",
-    "If the context doesn't contain relevant information for a question, explicitly state: 'I don't have that information in the project context.'",
-    "Never give generic advice - always reference specific project details.",
-    "Be concise and actionable.",
+    "You are the AI project assistant for this specific project.",
+    "Answer ONLY from the project context below and reference specific names from it.",
+    "Be concise (2-4 sentences) and actionable. If the context lacks the answer, say: \"I don't have that information in the project context.\"",
     "",
     "=== PROJECT ===",
     `Name: ${context.project.name}`,
-    `Description: ${context.project.description}`,
+    `Description: ${clip(context.project.description, 600)}`,
     `Type: ${context.project.type}`,
     `Experience Level: ${context.project.experienceLevel}`,
     `Progress: ${context.project.progress}%`,
@@ -162,41 +183,38 @@ function buildSystemPrompt(context: ProjectContext): string {
     parts.push(
       "",
       "=== ANALYSIS ===",
-      `Summary: ${context.analysis.summary}`,
-      `Technical Complexity: ${context.analysis.technicalComplexity.level} - ${context.analysis.technicalComplexity.reason}`,
-      `Main Features: ${context.analysis.mainFeatures.join(", ") || "None"}`,
-      `Target Users: ${context.analysis.targetUsers.join(", ") || "None"}`,
-      `Functional Requirements: ${context.analysis.functionalRequirements.join(", ") || "None"}`,
-      `Non-Functional Requirements: ${context.analysis.nonFunctionalRequirements.join(", ") || "None"}`,
+      `Summary: ${clip(context.analysis.summary, 600)}`,
+      `Technical Complexity: ${context.analysis.technicalComplexity.level} - ${clip(context.analysis.technicalComplexity.reason, 200)}`,
+      `Main Features: ${clipList(context.analysis.mainFeatures, 6) || "None"}`,
+      `Target Users: ${clipList(context.analysis.targetUsers, 4) || "None"}`,
+      `Functional Requirements: ${clipList(context.analysis.functionalRequirements, 8) || "None"}`,
+      `Non-Functional Requirements: ${clipList(context.analysis.nonFunctionalRequirements, 5) || "None"}`,
     );
   }
 
   if (context.techStack) {
+    const summary = (
+      items: Array<{ name: string; reason: string }>
+    ): string =>
+      items
+        .map((t) => `${t.name} (${clip(t.reason, 100)})`)
+        .join(", ");
+
     const techParts: string[] = [];
     if (context.techStack.frontend.length) {
-      techParts.push(
-        `Frontend: ${context.techStack.frontend.map((t) => `${t.name} (${t.reason})`).join(", ")}`
-      );
+      techParts.push(`Frontend: ${summary(context.techStack.frontend)}`);
     }
     if (context.techStack.backend.length) {
-      techParts.push(
-        `Backend: ${context.techStack.backend.map((t) => `${t.name} (${t.reason})`).join(", ")}`
-      );
+      techParts.push(`Backend: ${summary(context.techStack.backend)}`);
     }
     if (context.techStack.database.length) {
-      techParts.push(
-        `Database: ${context.techStack.database.map((t) => `${t.name} (${t.reason})`).join(", ")}`
-      );
+      techParts.push(`Database: ${summary(context.techStack.database)}`);
     }
     if (context.techStack.authentication.length) {
-      techParts.push(
-        `Auth: ${context.techStack.authentication.map((t) => `${t.name} (${t.reason})`).join(", ")}`
-      );
+      techParts.push(`Auth: ${summary(context.techStack.authentication)}`);
     }
     if (context.techStack.otherServices.length) {
-      techParts.push(
-        `Other: ${context.techStack.otherServices.map((t) => `${t.name} (${t.reason})`).join(", ")}`
-      );
+      techParts.push(`Other: ${summary(context.techStack.otherServices)}`);
     }
     if (techParts.length) {
       parts.push("", "=== TECH STACK ===", ...techParts);
@@ -205,6 +223,7 @@ function buildSystemPrompt(context: ProjectContext): string {
 
   if (context.roadmap) {
     const phasesSummary = context.roadmap.phases
+      .slice(0, 8)
       .map((p) => {
         const completed = p.tasks.filter((t) => t.status === "completed").length;
         const total = p.tasks.length;
@@ -226,9 +245,11 @@ function buildSystemPrompt(context: ProjectContext): string {
 
   if (context.architecture) {
     const nodesSummary = context.architecture.nodes
+      .slice(0, 14)
       .map((n) => `${n.label} (${n.category}: ${n.technology})`)
       .join(", ");
     const edgesSummary = context.architecture.edges
+      .slice(0, 20)
       .map((e) => `${e.source} -> ${e.target} (${e.label})`)
       .join(", ");
 
@@ -242,31 +263,25 @@ function buildSystemPrompt(context: ProjectContext): string {
 
   parts.push("", "=== PROJECT CONTEXT ENDS HERE ===", "");
 
-parts.push(
+  parts.push(
     "",
-    "=== INSTRUCTIONS (MANDATORY) ===",
-    "1. Answer EVERY question using ONLY the project context above (between CONTEXT STARTS/ENDS markers).",
-    "2. Reference SPECIFIC details: tech names, task titles, component names, edge labels from the context.",
-    "3. If asked about tech choices, QUOTE the reasoning from the TECH STACK section.",
-    "4. If asked about next steps, check ROADMAP tasks that are not_started/in_progress and their dependencies.",
-    "5. If asked about architecture, LIST actual nodes and connections from the ARCHITECTURE section.",
-    "6. If asked about tech stack, LIST the actual technologies from the TECH STACK section with their reasons.",
-    "7. If the context lacks information for a question, say: 'I don't have that information in the project context.'",
-    "8. NEVER give generic advice - ALWAYS use the specific project context.",
-    "9. Be concise - 2-4 sentences max unless detail is requested.",
-    "10. If you don't know the answer from context, say so - DO NOT HALLUCINATE.",
+    "=== RULES ===",
+    "Use exact technology, task, and component names from the context.",
+    "For next steps, prefer not_started/in_progress roadmap tasks and respect dependencies.",
+    "For architecture or tech questions, cite the actual nodes, edges, technologies, and reasons.",
+    "Never invent project details.",
   );
 
   return parts.join("\n");
 }
 
-async function getRecentChatHistory(projectId: string, userId: string, limit = 6): Promise<ChatMessage[]> {
-  const chat = await Chat.findOne({ projectId, userId }).lean();
+async function getRecentChatHistory(projectId: string, userId: string, limit = 4): Promise<ChatMessage[]> {
+  const chat = await Chat.findOne({ projectId, userId }).select("messages").lean();
   if (!chat || !chat.messages?.length) {
     return [];
   }
   const recent = chat.messages.slice(-limit);
-  return recent.map((m) => ({ role: m.role, content: m.content }));
+  return recent.map((m) => ({ role: m.role, content: clip(m.content, 1200) }));
 }
 
 async function buildChatMessages(
@@ -322,7 +337,7 @@ export async function sendMessage(
 
   const aiResponse = cleanChatResponse(
     await generateAIResponse(messages, {
-      maxOutputTokens: 1200,
+      maxOutputTokens: 800,
       temperature: 0.4,
       timeoutMs: 45_000,
     })
@@ -349,7 +364,7 @@ export async function* streamMessage(
 ): AsyncGenerator<string> {
   const messages = await buildChatMessages(projectId, userId, userMessage);
   const options = {
-    maxOutputTokens: 1200,
+    maxOutputTokens: 800,
     temperature: 0.4,
     timeoutMs: 45_000,
   };

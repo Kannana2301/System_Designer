@@ -152,6 +152,10 @@ import {
   uid,
 } from './mock-data';
 
+// Dedupe concurrent project-list requests (dashboard + project layout can both
+// mount in the same tick). The promise is shared so only one network call runs.
+let projectsFetchPromise: Promise<void> | null = null;
+
 export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -160,39 +164,52 @@ export const useStore = create<AppState>()(
       isLoading: false,
 
       fetchProjects: async () => {
-        set({ isLoading: true });
-        try {
-          const response = await projectApi.getAll();
-          const localById = new Map(get().projects.map((p) => [p.id, p]));
-          const projects = response.projects.map((apiProject: any) => {
-            const mapped = mapApiProject(apiProject);
-            const local = localById.get(mapped.id);
-            if (!local) return mapped;
+        if (projectsFetchPromise) return projectsFetchPromise;
 
-            // The list endpoint only returns project metadata. Preserve related
-            // data already loaded/generated locally instead of blanking the UI
-            // until each page refetches it.
-            return {
-              ...mapped,
-              currentPhase: local.currentPhase,
-              analysis: local.analysis,
-              techStack: {
-                ...mapped.techStack,
-                ...local.techStack,
-                _id: mapped.techStack._id || local.techStack?._id || '',
-                projectId: mapped.id,
-              },
-              phases: local.phases,
-              tasks: local.tasks,
-              archNodes: local.archNodes,
-              archEdges: local.archEdges,
-              chat: local.chat,
-            };
-          });
-          set({ projects, isLoading: false });
-        } catch (error) {
-          console.error('Failed to fetch projects:', error);
-          set({ isLoading: false });
+        // Keep the current list on screen during a refresh. The skeleton is
+        // only useful when there is nothing cached to render.
+        if (get().projects.length === 0) set({ isLoading: true });
+
+        projectsFetchPromise = (async () => {
+          try {
+            const response = await projectApi.getAll();
+            const localById = new Map(get().projects.map((p) => [p.id, p]));
+            const projects = response.projects.map((apiProject: any) => {
+              const mapped = mapApiProject(apiProject);
+              const local = localById.get(mapped.id);
+              if (!local) return mapped;
+
+              // The list endpoint only returns project metadata. Preserve related
+              // data already loaded/generated locally instead of blanking the UI
+              // until each page refetches it.
+              return {
+                ...mapped,
+                currentPhase: local.currentPhase,
+                analysis: local.analysis,
+                techStack: {
+                  ...mapped.techStack,
+                  ...local.techStack,
+                  _id: mapped.techStack._id || local.techStack?._id || '',
+                  projectId: mapped.id,
+                },
+                phases: local.phases,
+                tasks: local.tasks,
+                archNodes: local.archNodes,
+                archEdges: local.archEdges,
+                chat: local.chat,
+              };
+            });
+            set({ projects, isLoading: false });
+          } catch (error) {
+            console.error('Failed to fetch projects:', error);
+            set({ isLoading: false });
+          }
+        })();
+
+        try {
+          await projectsFetchPromise;
+        } finally {
+          projectsFetchPromise = null;
         }
       },
 

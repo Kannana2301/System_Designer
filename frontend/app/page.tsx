@@ -123,13 +123,13 @@ export default function Home() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-48" align="end" forceMount>
                   <DropdownMenuItem asChild>
-                    <Link href="/dashboard" onClick={() => router.push('/dashboard')}>
+                    <Link href="/dashboard">
                       <User className="mr-2 h-4 w-4" />
                       Dashboard
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link href="/projects/new" onClick={() => router.push('/projects/new')}>
+                    <Link href="/projects/new">
                       <Sparkles className="mr-2 h-4 w-4" />
                       Create Project
                     </Link>

@@ -2,6 +2,7 @@ export {
   generateAIResponse,
   streamAIResponse,
   isGroqConfigured,
+  getConfiguredModels,
 } from "./groq.service.js";
 
 export { AIError } from "./types.js";

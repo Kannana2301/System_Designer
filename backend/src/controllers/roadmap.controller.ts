@@ -16,9 +16,18 @@ export const generateRoadmapHandler = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "Project not found" });
     }
 
-    const [analysis, techStack] = await Promise.all([
-      project.analysisId ? Analysis.findById(project.analysisId).lean() : null,
-      project.techStackId ? TechStack.findById(project.techStackId).lean() : null,
+    const [analysis, techStack, existingRoadmap] = await Promise.all([
+      project.analysisId
+        ? Analysis.findById(project.analysisId)
+            .select("summary mainFeatures technicalComplexity estimatedPhases")
+            .lean()
+        : null,
+      project.techStackId
+        ? TechStack.findById(project.techStackId)
+            .select("frontend backend database authentication otherServices")
+            .lean()
+        : null,
+      Roadmap.findOne({ projectId: id }),
     ]);
 
     const analysisData = analysis
@@ -49,7 +58,6 @@ export const generateRoadmapHandler = async (req: Request, res: Response) => {
       techStackData
     );
 
-    const existingRoadmap = await Roadmap.findOne({ projectId: id });
     if (existingRoadmap) {
       existingRoadmap.phases = roadmapData.phases as any;
       await existingRoadmap.save();

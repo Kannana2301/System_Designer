@@ -7,6 +7,7 @@ import rateLimit from "express-rate-limit";
 
 import { env } from "./config/env.js";
 import { errorHandler, HttpError, notFoundHandler } from "./middleware/error.middleware.js";
+import { getConfiguredModels } from "./services/ai/index.js";
 import authRouter from "./routes/auth.routes.js";
 import projectRouter from "./routes/project.routes.js";
 import analysisRouter from "./routes/analysis.routes.js";
@@ -86,6 +87,21 @@ const healthHandler: RequestHandler = (_req, res) => {
 
 app.get("/api/health", healthHandler);
 app.get("/health", healthHandler);
+
+// Some OpenAI-compatible clients and uptime probes request /v1/models before
+// doing anything else. This API is not a chat proxy, but answering from local
+// configuration prevents noisy 404s and avoids an unnecessary Groq request.
+app.get("/v1/models", (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.status(200).json({
+    object: "list",
+    data: getConfiguredModels().map((id) => ({
+      id,
+      object: "model",
+      owned_by: "groq",
+    })),
+  });
+});
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

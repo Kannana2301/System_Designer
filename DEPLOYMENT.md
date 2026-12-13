@@ -71,7 +71,7 @@ Set these environment variables in Render (Blueprint: **Environment**):
 | `CLIENT_URL` | The deployed frontend origin, for example `https://your-app.vercel.app` |
 | `CLIENT_URLS` | Optional comma-separated extra allowed origins (preview/custom domains) |
 | `GROQ_API_KEY` | Groq API key; required for AI analysis, tech stack, roadmap, architecture, and chat |
-| `GROQ_MODEL` | Optional comma-separated model override. Default structured order: `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `openai/gpt-oss-20b`, `llama-3.1-8b-instant` |
+| `GROQ_MODEL` | Optional comma-separated model override. Default structured order: `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `llama-3.1-8b-instant` |
 | `AI_REQUEST_TIMEOUT_MS` | Optional; total per-request time budget across retries and model fallbacks (default `45000`) |
 | `AI_MAX_RETRIES` | Optional; transient retries per model before falling back to the next model (default `1`) |
 
@@ -135,9 +135,11 @@ viewing (Production and, if used, Preview).
 ### AI latency, rate limits, and fallback
 
 - Groq is the only AI provider. Set `GROQ_API_KEY` before starting the API.
-- Structured requests (analysis, tech stack, roadmap, architecture) use native
-  JSON mode and try `qwen/qwen3.8-27b` first, then `openai/gpt-oss-120b`, then
-  `llama-3.3-70b-versatile`, `openai/gpt-oss-20b`, and `llama-3.1-8b-instant`.
+- Structured requests (analysis, tech stack, roadmap, architecture) try the
+  fastest model first, `openai/gpt-oss-20b`, then `qwen/qwen3.8-27b`,
+  `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, and `llama-3.1-8b-instant`.
+  gpt-oss models run with `reasoning_effort: "low"` so hidden reasoning tokens
+  do not slow the response down.
 - Chat uses the fastest model first (`qwen/qwen3.8-27b`) and falls back to the
   other models when needed. The built-in order is selected automatically, so a
   key that only has Llama or gpt-oss models still works.
@@ -173,13 +175,14 @@ viewing (Production and, if used, Preview).
   and `/api/health`, so a 404 means the request reached a different service or
   an old build is still running. Confirm the service URL and redeploy the
   backend.
-- **Render logs show repeated `GET /v1/models 404`** – This API does not serve
-  `/v1/models` and is not OpenAI-compatible. The request comes from outside the
-  app: usually a Render health-check path, an uptime monitor, or an
-  OpenAI-compatible client whose base URL was set to this backend. Set the
-  health-check path to `/api/health` (or `/health`) and remove this URL from
-  any OpenAI client. Unknown routes are now logged with their `Origin` and
-  `User-Agent` (once per path per minute) so the caller can be identified.
+- **Render logs show repeated `GET /v1/models 404`** – Older builds returned 404
+  here. The backend now answers `/v1/models` from its local model configuration
+  (cached for one hour) so OpenAI-compatible clients and probes no longer see a
+  failure. It does not call Groq. If you still see 404s, the request is reaching
+  a different service or an old build is running; redeploy the backend. Health
+  checks should use `/api/health` (or `/health`). Unknown routes are logged with
+  their `Origin` and `User-Agent` (once per path per minute) so callers can be
+  identified.
 - **`GROQ_API_KEY is not configured` in Render logs** – Authentication and
   project CRUD still work, but AI generation is disabled until the key is set.
 - **AI generation fails with a model error** – Set `GROQ_MODEL` to a model

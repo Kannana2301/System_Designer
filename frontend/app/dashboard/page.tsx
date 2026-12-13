@@ -125,13 +125,13 @@ export default function DashboardPage() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-48" align="end" forceMount>
                   <DropdownMenuItem asChild>
-                    <Link href="/dashboard" onClick={() => router.push('/dashboard')}>
+                    <Link href="/dashboard">
                       <User className="mr-2 h-4 w-4" />
                       Dashboard
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link href="/projects/new" onClick={() => router.push('/projects/new')}>
+                    <Link href="/projects/new">
                       <Plus className="mr-2 h-4 w-4" />
                       New Project
                     </Link>
@@ -216,7 +216,7 @@ export default function DashboardPage() {
           </Button>
         </div>
 
-        {isLoading ? (
+        {isLoading && recentProjects.length === 0 ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((i) => (
               <Card key={i}>
@@ -249,61 +249,64 @@ export default function DashboardPage() {
           </Card>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {recentProjects.map((project) => (
-              <Link key={project.id} href={`/projects/${project.id}/overview`}>
-                <Card className="group h-full cursor-pointer transition-all hover:border-primary/30 hover:shadow-lg">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <CardTitle className="truncate text-base">
-                          {project.name}
-                        </CardTitle>
-                        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                          {project.description}
-                        </p>
-                      </div>
-                      <Badge
-                        variant="secondary"
-                        className={cn('shrink-0', statusColors[project.status])}
-                      >
-                        {project.status}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {techStackToItems(project.techStack).slice(0, 4).map((tech) => (
-                        <Badge key={tech.id} variant="outline" className="text-[10px] font-normal">
-                          {tech.technology}
+            {recentProjects.map((project) => {
+              const techItems = techStackToItems(project.techStack);
+              return (
+                <Link key={project.id} href={`/projects/${project.id}/overview`}>
+                  <Card className="group h-full cursor-pointer transition-all hover:border-primary/30 hover:shadow-lg">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <CardTitle className="truncate text-base">
+                            {project.name}
+                          </CardTitle>
+                          <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                            {project.description}
+                          </p>
+                        </div>
+                        <Badge
+                          variant="secondary"
+                          className={cn('shrink-0', statusColors[project.status])}
+                        >
+                          {project.status}
                         </Badge>
-                      ))}
-                      {techStackToItems(project.techStack).length > 4 && (
-                        <Badge variant="outline" className="text-[10px] font-normal">
-                          +{techStackToItems(project.techStack).length - 4}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Progress</span>
-                        <span className="font-medium">{project.progress}%</span>
                       </div>
-                      <Progress value={project.progress} className="h-1.5" />
-                    </div>
-                    <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <ListTodo className="h-3 w-3" />
-                        {project.currentPhase}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        {formatDate(project.updatedAt)}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {techItems.slice(0, 4).map((tech) => (
+                          <Badge key={tech.id} variant="outline" className="text-[10px] font-normal">
+                            {tech.technology}
+                          </Badge>
+                        ))}
+                        {techItems.length > 4 && (
+                          <Badge variant="outline" className="text-[10px] font-normal">
+                            +{techItems.length - 4}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">Progress</span>
+                          <span className="font-medium">{project.progress}%</span>
+                        </div>
+                        <Progress value={project.progress} className="h-1.5" />
+                      </div>
+                      <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <ListTodo className="h-3 w-3" />
+                          {project.currentPhase}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="h-3 w-3" />
+                          {formatDate(project.updatedAt)}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              );
+            })}
 
             {/* Create card */}
             <Link href="/projects/new">

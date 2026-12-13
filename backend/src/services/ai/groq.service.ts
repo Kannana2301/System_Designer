@@ -11,10 +11,11 @@ const MIN_ATTEMPT_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 8_000;
 const DEFAULT_RETRY_AFTER_MS = 1_000;
 
-// Groq exposes the same OpenAI-compatible schema for every model. Qwen 3.8 is
-// the fastest option that supports native JSON mode; the gpt-oss models are
-// strong fallbacks, and the Llama IDs keep keys with the classic Groq catalog
-// working. Chat prefers the fastest model because replies are short.
+// Groq exposes the same OpenAI-compatible schema for every model. Chat starts
+// with Qwen because it has the lowest time-to-first-token. Structured JSON
+// generation starts with gpt-oss-20b at low reasoning effort: it produces the
+// same roadmap in roughly half the time of the larger reasoning models. The
+// Llama IDs keep keys with the classic Groq catalog working.
 const CHAT_MODELS = [
   "qwen/qwen3.8-27b",
   "openai/gpt-oss-20b",
@@ -23,17 +24,25 @@ const CHAT_MODELS = [
   "llama-3.3-70b-versatile",
 ];
 const STRUCTURED_MODELS = [
+  "openai/gpt-oss-20b",
   "qwen/qwen3.8-27b",
   "openai/gpt-oss-120b",
   "llama-3.3-70b-versatile",
-  "openai/gpt-oss-20b",
   "llama-3.1-8b-instant",
 ];
 
 const MAX_RETRIES = Math.max(0, env.aiMaxRetries);
+const MAX_COOLDOWN_WAIT_MS = 1_500;
 const modelCooldowns = new Map<string, number>();
 
 export const isGroqConfigured = (): boolean => Boolean(env.groqApiKey);
+
+/**
+ * Model IDs this API can use, in preferred order. Served from configuration so
+ * OpenAI-compatible clients can discover models without an extra Groq request.
+ */
+export const getConfiguredModels = (): string[] =>
+  Array.from(new Set([...env.groqModels, ...STRUCTURED_MODELS, ...CHAT_MODELS]));
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -126,8 +135,12 @@ const buildBody = (
   };
 
   // Native JSON mode keeps structured responses parseable and avoids spending
-  // output tokens on markdown fences or commentary.
-  if (jsonMode) body.response_format = { type: "json_object" };
+  // output tokens on markdown fences or commentary. gpt-oss-20b rejects JSON
+  // mode when its output hits max_tokens, wasting a round trip, so it is sent
+  // as a plain request and validated/repaired after the fact.
+  if (jsonMode && !/^openai\/gpt-oss-20b/i.test(model)) {
+    body.response_format = { type: "json_object" };
+  }
 
   // gpt-oss models expose a reasoning budget. Low effort keeps fallbacks fast
   // (and prevents small token budgets from being consumed by hidden reasoning).
@@ -170,7 +183,10 @@ const requestCompletion = async ({
 
     const cooldownMs = (modelCooldowns.get(model) ?? 0) - Date.now();
     if (cooldownMs > 0) {
-      if (cooldownMs >= remaining - MIN_ATTEMPT_MS) {
+      // A long rate-limit cooldown should not stall the whole request while a
+      // healthy fallback model is available. Short cooldowns are worth waiting
+      // out on the current model.
+      if (cooldownMs > MAX_COOLDOWN_WAIT_MS) {
         throw new AIError(`Groq model ${model} is rate limited.`, {
           code: "rate_limited",
           statusCode: 429,

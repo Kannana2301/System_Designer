@@ -446,9 +446,6 @@ export const generateArchitecture = async (
     throw new Error("Failed to generate architecture: AI service unavailable");
   }
 
-  console.log("Raw AI architecture response (first 500 chars):", rawResponse.substring(0, 500));
-  console.log("Raw AI architecture response (last 500 chars):", rawResponse.slice(-500));
-
   if (!rawResponse || rawResponse.trim().length === 0) {
     console.warn("Empty AI response");
     throw new Error("AI service returned empty response");
@@ -460,18 +457,15 @@ export const generateArchitecture = async (
   // Try to extract JSON from the response
   jsonStr = extractJsonFromResponse(rawResponse);
   if (jsonStr) {
-    console.log("Parsed AI response directly");
     parsed = JSON.parse(jsonStr);
     if (validateArchitectureStructure(parsed)) {
       return parsed as ArchitectureResponse;
     }
     console.warn("Direct parse passed but structure validation failed");
   }
-  console.warn("Direct parse failed, attempting recovery...");
 
   jsonStr = tryRecoverJson(rawResponse);
   if (jsonStr) {
-    console.log("Recovered AI response");
     parsed = JSON.parse(jsonStr);
     if (validateArchitectureStructure(parsed)) {
       return parsed as ArchitectureResponse;

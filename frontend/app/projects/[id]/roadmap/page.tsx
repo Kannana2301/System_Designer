@@ -34,7 +34,7 @@ export default function RoadmapPage({
   const fetchRoadmap = useStore((s) => s.fetchRoadmap);
   const generateRoadmap = useStore((s) => s.generateRoadmap);
   const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(() => !project?.phases.length);
 
   useEffect(() => {
     if (!project) return;

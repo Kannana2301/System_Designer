@@ -1,7 +1,7 @@
 import { generateAIResponse } from "./index.js";
 import { roadmapResponseSchema, type RoadmapResponse } from "../../validators/roadmap.validator.js";
 
-const SYSTEM_PROMPT = `You are an expert project manager. Generate a practical development roadmap as JSON only.
+const SYSTEM_PROMPT = `You are an expert project manager. Return ONLY valid JSON, with no markdown.
 
 Schema:
 {
@@ -17,10 +17,10 @@ Schema:
           "title": "string",
           "description": "string",
           "order": 1,
-          "estimatedHours": number,
+          "estimatedHours": 4,
           "priority": "low | medium | high",
           "status": "not_started",
-          "dependencies": ["task_title_string"]
+          "dependencies": ["earlier task title"]
         }
       ]
     }
@@ -28,16 +28,14 @@ Schema:
 }
 
 Rules:
-- 3-8 phases based on complexity
-- 3-6 tasks per phase
-- Logical progression: planning -> development -> testing -> deployment
-- Difficulty: easy/medium/hard
-- Status: ALWAYS "not_started"
-- Dependencies: use task titles as strings
-- Priority: high/medium/low
-- Hours: 2-16 per task
-- Keep titles and descriptions short (one sentence each).
-- Return ONLY valid JSON. No markdown, no explanations, no code blocks.`;
+- 3-5 phases and 3-4 tasks per phase.
+- Use the analysis estimate when provided, capped at 5; otherwise choose the smallest practical count.
+- Logical order: planning, design, core build, testing, deployment.
+- Titles: 8 words max. Descriptions: 20 words max.
+- Dependencies are titles of earlier tasks.
+- Status is ALWAYS "not_started".
+- Keep the roadmap specific to the project; no generic filler.
+- Return ONLY the JSON object.`;
 
 const MAX_DESCRIPTION_LENGTH = 500;
 
@@ -53,16 +51,14 @@ function buildContextPrompt(
   analysis?: any,
   techStack?: any
 ): string {
-  const projectSeed = projectName.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  
   let prompt = `Project: ${projectName}
-Description: ${truncate(projectDescription, 500)}
+Description: ${truncate(projectDescription, MAX_DESCRIPTION_LENGTH)}
 Type: ${projectType}
 Level: ${experienceLevel}`;
 
   if (analysis) {
     prompt += `
-Analysis: ${truncate(analysis.summary, 300)}
+Analysis: ${truncate(analysis.summary, 240)}
 Features: ${analysis.mainFeatures?.slice(0, 5).join(", ") || "N/A"}
 Complexity: ${analysis.technicalComplexity?.level || "Medium"}
 Estimated Phases: ${analysis.estimatedPhases || "Auto"}`;
@@ -80,15 +76,7 @@ Estimated Phases: ${analysis.estimatedPhases || "Auto"}`;
 Tech: ${tech.join(", ")}`;
   }
 
-  prompt += `
-
-IMPORTANT: Generate a UNIQUE roadmap tailored specifically to "${projectName}". 
-Consider the project's specific: ${projectType}, "${projectDescription.substring(0, 100)}...", 
-tech stack: ${techStack ? "provided" : "not specified"}, and complexity level.
-Focus on the UNIQUE aspects of this project. Do NOT use generic templates.
-Do NOT truncate the output. Complete ALL phases and ALL tasks in full.`;
-
-  prompt += `\n\nGenerate roadmap JSON now. Output ONLY the JSON object with ${analysis?.estimatedPhases || "appropriate number of"} phases:`;
+  prompt += `\n\nGenerate the roadmap JSON now.`;
   return prompt;
 }
 
@@ -198,9 +186,9 @@ async function generateWithRetry(prompt: string): Promise<string> {
     ],
     {
       json: true,
-      maxOutputTokens: 8192,
-      temperature: 0.3,
-      timeoutMs: 50_000,
+      maxOutputTokens: 2600,
+      temperature: 0.2,
+      timeoutMs: 35_000,
     }
   );
 }
@@ -212,6 +200,23 @@ function cleanJsonString(str: string): string {
   str = str.replace(/,\s*\]/g, "]");
   str = str.replace(/([\x00-\x1F\x7F])/g, "");
   return str;
+}
+
+/**
+ * gpt-oss-20b occasionally writes the first object of an array with a `{` and
+ * then omits it for the following ones (`]}, "phaseNumber": 2`). Re-inserting
+ * the missing brace turns an otherwise valid roadmap into parseable JSON.
+ */
+function repairMissingObjectBraces(str: string): string {
+  let repaired = str;
+  for (let i = 0; i < 30; i++) {
+    const next = repaired
+      .replace(/(\}\s*\]\s*\})\s*,\s*(?="phaseNumber"\s*:)/g, "$1,{")
+      .replace(/(\]\s*\})\s*,\s*(?="title"\s*:)/g, "$1,{");
+    if (next === repaired) break;
+    repaired = next;
+  }
+  return repaired;
 }
 
 function tryParseJson(rawResponse: string): string | null {
@@ -253,6 +258,8 @@ function tryRecoverJson(rawResponse: string): string | null {
     .replace(/"\s*\r\s*"/g, '",\r"')
     .replace(/"([^"]*)"\s*"([^"]*)"(?=\s*[,\]])/g, '"$1", "$2"');
 
+  recovered = repairMissingObjectBraces(recovered);
+
   for (let i = 0; i < 20; i++) {
     recovered = recovered.replace(/"([^"]*)"\s*"([^"]*)"(?=\s*[,\]}])/g, '"$1", "$2"');
   }
@@ -274,6 +281,20 @@ function tryRecoverJson(rawResponse: string): string | null {
   }
 }
 
+function validateRoadmap(value: unknown): RoadmapResponse | null {
+  const validation = roadmapResponseSchema.safeParse(value);
+  return validation.success ? validation.data : null;
+}
+
+function parseRoadmapJson(jsonStr: string | null): RoadmapResponse | null {
+  if (!jsonStr) return null;
+  try {
+    return validateRoadmap(JSON.parse(jsonStr));
+  } catch {
+    return null;
+  }
+}
+
 function tryCompleteTruncatedJson(rawResponse: string): RoadmapResponse | null {
   try {
     let jsonStr = rawResponse.trim();
@@ -281,7 +302,7 @@ function tryCompleteTruncatedJson(rawResponse: string): RoadmapResponse | null {
     const jsonMatch = jsonStr.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return null;
     jsonStr = jsonMatch[0];
-    jsonStr = cleanJsonString(jsonStr);
+    jsonStr = repairMissingObjectBraces(cleanJsonString(jsonStr));
 
     let openBraces = 0;
     let openBrackets = 0;
@@ -308,11 +329,7 @@ function tryCompleteTruncatedJson(rawResponse: string): RoadmapResponse | null {
 
     jsonStr = cleanJsonString(jsonStr);
 
-    const parsed = JSON.parse(jsonStr);
-    if (parsed.phases && Array.isArray(parsed.phases) && parsed.phases.length > 0) {
-      return parsed as RoadmapResponse;
-    }
-    return null;
+    return validateRoadmap(JSON.parse(jsonStr));
   } catch {
     return null;
   }
@@ -324,11 +341,7 @@ function tryExtractPhasesArray(rawResponse: string): RoadmapResponse | null {
     if (!phasesMatch) return null;
     const phasesStr = "{\"phases\":[" + phasesMatch[1] + "]}";
     const cleaned = cleanJsonString(phasesStr);
-    const parsed = JSON.parse(cleaned);
-    if (parsed.phases && parsed.phases.length > 0) {
-      return parsed as RoadmapResponse;
-    }
-    return null;
+    return validateRoadmap(JSON.parse(cleaned));
   } catch {
     return null;
   }
@@ -371,45 +384,23 @@ export const generateRoadmap = async (
     return generateFallbackRoadmap(projectName, projectDescription, projectType, experienceLevel, analysis?.estimatedPhases);
   }
 
-  console.log("Raw AI response (first 500 chars):", rawResponse.substring(0, 500));
-  console.log("Raw AI response (last 500 chars):", rawResponse.slice(-500));
-
   if (!rawResponse || rawResponse.trim().length === 0) {
     console.warn("Empty AI response, using fallback roadmap");
     return generateFallbackRoadmap(projectName, projectDescription, projectType, experienceLevel, analysis?.estimatedPhases);
   }
 
-  let jsonStr: string | null = null;
+  const direct = parseRoadmapJson(tryParseJson(rawResponse));
+  if (direct) return direct;
 
-  jsonStr = tryParseJson(rawResponse);
-  if (jsonStr) {
-    console.log("Parsed AI response directly");
-    return JSON.parse(jsonStr) as RoadmapResponse;
-  }
-  console.warn("Direct parse failed, attempting recovery...");
+  const recovered = parseRoadmapJson(tryRecoverJson(rawResponse));
+  if (recovered) return recovered;
 
-  jsonStr = tryRecoverJson(rawResponse);
-  if (jsonStr) {
-    console.log("Recovered AI response");
-    return JSON.parse(jsonStr) as RoadmapResponse;
-  }
-  console.warn("Recovery failed, attempting truncated JSON completion...");
+  const truncated = tryCompleteTruncatedJson(rawResponse);
+  if (truncated) return truncated;
 
-  let result: RoadmapResponse | null;
+  const extracted = tryExtractPhasesArray(rawResponse);
+  if (extracted) return extracted;
 
-  result = tryCompleteTruncatedJson(rawResponse);
-  if (result) {
-    console.log("Completed truncated JSON");
-    return result;
-  }
-  console.warn("Truncated completion failed, attempting phases array extraction...");
-
-  result = tryExtractPhasesArray(rawResponse);
-  if (result) {
-    console.log("Extracted phases array as fallback");
-    return result;
-  }
-
-  console.warn("All parsing attempts failed, using fallback roadmap");
+  console.warn("AI roadmap JSON could not be parsed, using fallback roadmap");
   return generateFallbackRoadmap(projectName, projectDescription, projectType, experienceLevel, analysis?.estimatedPhases);
 };
