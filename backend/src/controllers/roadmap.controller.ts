@@ -4,6 +4,7 @@ import { Project } from "../models/Project.js";
 import { Analysis } from "../models/Analysis.js";
 import { TechStack } from "../models/TechStack.js";
 import { generateRoadmap } from "../services/ai/roadmap.service.js";
+import { sendAIErrorResponse } from "../utils/aiErrorResponse.js";
 
 export const generateRoadmapHandler = async (req: Request, res: Response) => {
   try {
@@ -67,6 +68,7 @@ export const generateRoadmapHandler = async (req: Request, res: Response) => {
     return res.status(201).json({ success: true, message: "Roadmap generated successfully", roadmap });
   } catch (error: any) {
     console.error("Roadmap generation error:", error);
+    if (sendAIErrorResponse(res, error)) return;
     return res.status(500).json({ success: false, message: error.message || "Failed to generate roadmap" });
   }
 };

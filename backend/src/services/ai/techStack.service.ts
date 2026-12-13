@@ -56,6 +56,7 @@ Guidelines:
 - Choose technologies appropriate for the project type and experience level
 - Provide clear reasoning for each choice
 - List 2-3 alternatives for each technology
+- Keep descriptions and reasons to one concise sentence each.
 - Return ONLY the JSON object. No markdown, no explanations.`;
 
 export const generateTechStack = async (

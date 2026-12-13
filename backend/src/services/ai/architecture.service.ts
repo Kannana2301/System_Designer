@@ -44,6 +44,7 @@ Rules:
 - x coordinates: 100-1000, y coordinates: 100-600
 - Every edge MUST reference valid node IDs from the nodes array
 - Edges should represent real communication/dependency relationships
+- Keep labels and descriptions short; do not repeat the project description.
 - Return ONLY the JSON object. No markdown, no explanations, no code blocks.`;
 
 function truncate(str: string, max: number): string {

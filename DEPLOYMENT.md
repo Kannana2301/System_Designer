@@ -70,13 +70,10 @@ Set these environment variables in Render (Blueprint: **Environment**):
 | `JWT_SECRET` | A long random secret; must be at least 32 characters in production (required) |
 | `CLIENT_URL` | The deployed frontend origin, for example `https://your-app.vercel.app` |
 | `CLIENT_URLS` | Optional comma-separated extra allowed origins (preview/custom domains) |
-| `GEMINI_API_KEY` | Gemini API key; required for AI analysis, roadmap, architecture, and chat when using Gemini |
-| `GEMINI_MODEL` | Optional model override. Default is fast-first: `gemini-3.6-flash`, then `gemini-3.1-flash-lite` |
-| `AI_PROVIDER` | Optional: `gemini` (default) or `groq` |
-| `AI_THINKING_BUDGET` | Optional; defaults to `0` (disables Gemini 3.x thinking for lower latency). Use `-1` to let the model decide |
-| `AI_REQUEST_TIMEOUT_MS` | Optional; total per-request time budget across model fallbacks (default `45000`) |
-| `GROQ_API_KEY` | Optional Groq API key; enables the faster Groq provider |
-| `GROQ_MODEL` | Optional Groq model override, for example `llama-3.3-70b-versatile` |
+| `GROQ_API_KEY` | Groq API key; required for AI analysis, tech stack, roadmap, architecture, and chat |
+| `GROQ_MODEL` | Optional comma-separated model override. Default structured order: `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `openai/gpt-oss-20b`, `llama-3.1-8b-instant` |
+| `AI_REQUEST_TIMEOUT_MS` | Optional; total per-request time budget across retries and model fallbacks (default `45000`) |
+| `AI_MAX_RETRIES` | Optional; transient retries per model before falling back to the next model (default `1`) |
 
 The backend validates `MONGODB_URI` and `JWT_SECRET` at startup and exits with
 an actionable message if either is missing, rather than failing later on the
@@ -135,20 +132,24 @@ viewing (Production and, if used, Preview).
    using. If it is `http://localhost:8000`, the frontend was built without
    `NEXT_PUBLIC_API_URL` (or with the wrong environment scope).
 
-### AI latency and provider choice
+### AI latency, rate limits, and fallback
 
-- Gemini requests are fast-first: `gemini-3.6-flash`, then
-  `gemini-3.1-flash-lite`, then `gemini-3.5-flash-lite`, then
-  `gemini-3.8-flash`. The total request deadline is shared across fallbacks.
-- `AI_THINKING_BUDGET=0` disables Gemini 3.x hidden reasoning. Leaving thinking
-  enabled can consume the output budget and add tens of seconds to structured
-  JSON requests.
+- Groq is the only AI provider. Set `GROQ_API_KEY` before starting the API.
+- Structured requests (analysis, tech stack, roadmap, architecture) use native
+  JSON mode and try `qwen/qwen3.8-27b` first, then `openai/gpt-oss-120b`, then
+  `llama-3.3-70b-versatile`, `openai/gpt-oss-20b`, and `llama-3.1-8b-instant`.
+- Chat uses the fastest model first (`qwen/qwen3.8-27b`) and falls back to the
+  other models when needed. The built-in order is selected automatically, so a
+  key that only has Llama or gpt-oss models still works.
+- Override the order with `GROQ_MODEL` (comma-separated). The first listed model
+  is tried first.
+- The total request deadline is shared across retries and model fallbacks;
+  `AI_REQUEST_TIMEOUT_MS` defaults to `45000`.
+- On HTTP 429 the API honours `Retry-After`, skips models that are cooling down,
+  and returns a `Retry-After` header to the browser.
 - Chat responses stream through `POST /api/projects/:id/chat/stream`, so the
-  first text appears immediately instead of waiting for the full answer.
-- To use Groq instead, set `AI_PROVIDER=groq` and `GROQ_API_KEY`. Start with
-  `GROQ_MODEL=llama-3.3-70b-versatile` for balanced quality/latency, or
-  `llama-3.1-8b-instant` when the fastest possible output matters more.
-  Groq is optional; Gemini remains the default with no extra configuration.
+  first text appears immediately. If streaming fails before the first token,
+  the backend automatically falls back to a normal completion.
 
 ## 4. Troubleshooting
 
@@ -179,10 +180,17 @@ viewing (Production and, if used, Preview).
   health-check path to `/api/health` (or `/health`) and remove this URL from
   any OpenAI client. Unknown routes are now logged with their `Origin` and
   `User-Agent` (once per path per minute) so the caller can be identified.
-- **`GEMINI_API_KEY is not configured` in Render logs** – Authentication and
+- **`GROQ_API_KEY is not configured` in Render logs** – Authentication and
   project CRUD still work, but AI generation is disabled until the key is set.
-- **AI generation fails with a model error** – Set `GEMINI_MODEL` to a model
-  available to your key (for example `gemini-3.6-flash`). If `AI_PROVIDER=groq`,
-  check `GROQ_API_KEY` and `GROQ_MODEL` instead.
+- **AI generation fails with a model error** – Set `GROQ_MODEL` to a model
+  available to your Groq account (for example `qwen/qwen3.8-27b` or
+  `llama-3.3-70b-versatile`), or remove the override to use the built-in
+  fast-first fallback order. Confirm `GROQ_API_KEY` is set in the same Render
+  environment. You can list the models available to your key with:
+  `curl https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GROQ_API_KEY"`.
+- **AI requests return 429** – The Groq rate limit was reached. The API returns
+  a `Retry-After` header and automatically tries the next configured model.
+  Wait for the indicated time, raise the Groq plan limit, or add another model
+  to `GROQ_MODEL`.
 - **Health check returns 503** – The service is running but MongoDB is not
   connected. Verify `MONGODB_URI`, then check the Atlas IP allowlist.

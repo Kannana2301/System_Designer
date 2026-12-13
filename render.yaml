@@ -22,19 +22,11 @@ services:
         sync: false
       - key: CLIENT_URLS
         sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GEMINI_MODEL
-        sync: false
-      - key: AI_PROVIDER
-        value: gemini
-      - key: AI_THINKING_BUDGET
-        value: "0"
-      - key: AI_REQUEST_TIMEOUT_MS
-        value: "45000"
       - key: GROQ_API_KEY
         sync: false
-      - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+      - key: AI_REQUEST_TIMEOUT_MS
+        value: "45000"
+      - key: AI_MAX_RETRIES
+        value: "1"
       - key: MONGODB_DB_NAME
         value: system_designer

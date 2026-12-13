@@ -36,17 +36,14 @@ export const env = {
   mongoURI: process.env.MONGODB_URI?.trim() || "",
   dbName: process.env.MONGODB_DB_NAME || "system_designer",
   jwtSecret: process.env.JWT_SECRET || "",
-  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || "",
-  geminiModels: toList(process.env.GEMINI_MODEL || process.env.GEMINI_MODELS),
   groqApiKey: process.env.GROQ_API_KEY?.trim() || "",
   groqModels: toList(process.env.GROQ_MODEL || process.env.GROQ_MODELS),
-  // 0 disables "thinking" for Gemini 3.x/4.x. Thinking tokens count toward
-  // maxOutputTokens and are the main hidden source of latency/truncated JSON.
-  aiThinkingBudget: toNumber(process.env.AI_THINKING_BUDGET, 0),
   aiRequestTimeoutMs: toNumber(process.env.AI_REQUEST_TIMEOUT_MS, 45_000),
+  // Extra attempts for transient Groq failures (network errors, 429, 5xx).
+  // Model fallback is separate and still happens after these retries.
+  aiMaxRetries: toNumber(process.env.AI_MAX_RETRIES, 1),
   clientURL,
   clientURLs,
-  aiProvider: (process.env.AI_PROVIDER || "gemini").trim().toLowerCase(),
 };
 
 /**
@@ -73,9 +70,9 @@ export const validateEnv = (): void => {
     );
   }
 
-  if (!env.geminiApiKey && !env.groqApiKey) {
+  if (!env.groqApiKey) {
     console.warn(
-      "No AI provider is configured. Set GEMINI_API_KEY (or GROQ_API_KEY with AI_PROVIDER=groq); AI generation endpoints will fail."
+      "GROQ_API_KEY is not configured. AI generation endpoints will return a configuration error."
     );
   }
 

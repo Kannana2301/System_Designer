@@ -28,6 +28,7 @@ Guidelines:
 - targetUsers: 2-5 user types/personas
 - functionalRequirements: 5-10 specific features/capabilities
 - nonFunctionalRequirements: 3-6 quality attributes (performance, security, scalability, etc.)
+- Keep every string concise (one sentence where possible) to minimise output time.
 
 Return ONLY the JSON object. No markdown, no explanations.`;
 

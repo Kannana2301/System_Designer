@@ -260,7 +260,7 @@ parts.push(
   return parts.join("\n");
 }
 
-async function getRecentChatHistory(projectId: string, userId: string, limit = 8): Promise<ChatMessage[]> {
+async function getRecentChatHistory(projectId: string, userId: string, limit = 6): Promise<ChatMessage[]> {
   const chat = await Chat.findOne({ projectId, userId }).lean();
   if (!chat || !chat.messages?.length) {
     return [];
@@ -287,7 +287,10 @@ async function buildChatMessages(
 }
 
 function cleanChatResponse(text: string): string {
-  return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .trim();
 }
 
 async function persistChatExchange(
@@ -345,15 +348,32 @@ export async function* streamMessage(
   userMessage: string
 ): AsyncGenerator<string> {
   const messages = await buildChatMessages(projectId, userId, userMessage);
-
-  let fullResponse = "";
-  for await (const chunk of streamAIResponse(messages, {
+  const options = {
     maxOutputTokens: 1200,
     temperature: 0.4,
     timeoutMs: 45_000,
-  })) {
-    fullResponse += chunk;
-    yield chunk;
+  };
+
+  let fullResponse = "";
+
+  try {
+    for await (const chunk of streamAIResponse(messages, options)) {
+      fullResponse += chunk;
+      yield chunk;
+    }
+  } catch (error) {
+    // If the stream failed before producing any text (model unavailable,
+    // unsupported streaming, transient network error), fall back to a single
+    // completion so the user still gets an answer instead of an empty bubble.
+    if (fullResponse.trim()) throw error;
+
+    console.warn(
+      "[Chat] streaming failed before first token; falling back to completion:",
+      (error as Error)?.message || error
+    );
+
+    fullResponse = await generateAIResponse(messages, options);
+    if (fullResponse) yield fullResponse;
   }
 
   const aiResponse = cleanChatResponse(fullResponse);

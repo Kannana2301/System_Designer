@@ -123,12 +123,20 @@ export default function AssistantPage({
   const [thinking, setThinking] = useState(false);
   const [streamingText, setStreamingText] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const streamBufferRef = useRef('');
+  const streamTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [project?.chat, thinking, streamingText]);
+
+  useEffect(() => {
+    return () => {
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
+    };
+  }, []);
 
   if (!project) return <ProjectNotFound />;
 
@@ -140,17 +148,35 @@ export default function AssistantPage({
     setInput('');
     setThinking(true);
     setStreamingText('');
+    streamBufferRef.current = '';
 
     let fullResponse = '';
 
     try {
       await chatApi.streamMessage(id, content, (chunk) => {
         fullResponse += chunk;
-        setThinking(false);
-        setStreamingText(fullResponse);
+        streamBufferRef.current = fullResponse;
+
+        // Batch React updates: tokens can arrive dozens of times per second,
+        // and re-rendering the whole markdown block for every token is wasted
+        // work. Flush at most ~16 times per second.
+        if (!streamTimerRef.current) {
+          streamTimerRef.current = setTimeout(() => {
+            streamTimerRef.current = null;
+            setThinking(false);
+            setStreamingText(streamBufferRef.current);
+          }, 60);
+        }
       });
 
+      if (streamTimerRef.current) {
+        clearTimeout(streamTimerRef.current);
+        streamTimerRef.current = null;
+      }
+
       if (fullResponse.trim()) {
+        setThinking(false);
+        setStreamingText(fullResponse);
         addChatMessage(id, 'assistant', fullResponse);
       }
     } catch (error: any) {
@@ -164,6 +190,10 @@ export default function AssistantPage({
         addChatMessage(id, 'assistant', 'Sorry, I encountered an error. Please try again.');
       }
     } finally {
+      if (streamTimerRef.current) {
+        clearTimeout(streamTimerRef.current);
+        streamTimerRef.current = null;
+      }
       setThinking(false);
       setStreamingText('');
     }

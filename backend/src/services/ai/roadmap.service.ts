@@ -36,6 +36,7 @@ Rules:
 - Dependencies: use task titles as strings
 - Priority: high/medium/low
 - Hours: 2-16 per task
+- Keep titles and descriptions short (one sentence each).
 - Return ONLY valid JSON. No markdown, no explanations, no code blocks.`;
 
 const MAX_DESCRIPTION_LENGTH = 500;

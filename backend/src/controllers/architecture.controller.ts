@@ -7,6 +7,7 @@ import { Roadmap } from "../models/Roadmap.js";
 import { Architecture } from "../models/Architecture.js";
 import { generateArchitecture } from "../services/ai/architecture.service.js";
 import { AuthenticatedRequest } from "../middleware/auth.middleware.js";
+import { sendAIErrorResponse } from "../utils/aiErrorResponse.js";
 
 export const generateArchitectureHandler = async (
   req: AuthenticatedRequest,
@@ -99,6 +100,8 @@ export const generateArchitectureHandler = async (
     return res.status(201).json({ success: true, message: "Architecture generated successfully", architecture });
   } catch (error: any) {
     console.error("Architecture generation error:", error.message, error.stack);
+
+    if (sendAIErrorResponse(res, error)) return;
 
     if (error.message.includes("invalid") || error.message.includes("validation") || error.message.includes("structure")) {
       res.status(502).json({

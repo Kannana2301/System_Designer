@@ -4,6 +4,7 @@ import { Project } from "../models/Project.js";
 import { sendMessage, streamMessage, getChatHistory, clearChatHistory } from "../services/ai/chat.service.js";
 import { sendMessageSchema } from "../validators/chat.validator.js";
 import { AuthenticatedRequest } from "../middleware/auth.middleware.js";
+import { sendAIErrorResponse } from "../utils/aiErrorResponse.js";
 
 export const sendMessageHandler = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -50,6 +51,7 @@ export const sendMessageHandler = async (req: AuthenticatedRequest, res: Respons
     });
   } catch (error: any) {
     console.error("Chat error:", error.message, error.stack);
+    if (sendAIErrorResponse(res, error)) return;
     res.status(500).json({ success: false, message: error.message || "Failed to send message" });
   }
 };
@@ -129,6 +131,8 @@ export const streamMessageHandler = async (
       res.end();
       return;
     }
+
+    if (sendAIErrorResponse(res, error)) return;
 
     res.status(500).json({
       success: false,

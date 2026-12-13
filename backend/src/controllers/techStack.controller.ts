@@ -5,6 +5,7 @@ import { TechStack } from "../models/TechStack.js";
 import { Analysis } from "../models/Analysis.js";
 import { generateTechStack as generateTechStackAI } from "../services/ai/techStack.service.js";
 import { AuthenticatedRequest } from "../middleware/auth.middleware.js";
+import { sendAIErrorResponse } from "../utils/aiErrorResponse.js";
 
 export const generateTechStack = async (
   req: AuthenticatedRequest,
@@ -86,6 +87,8 @@ export const generateTechStack = async (
     });
   } catch (error: any) {
     console.error("Generate tech stack error:", error.message, error.stack);
+
+    if (sendAIErrorResponse(res, error)) return;
 
     if (error.message.includes("invalid JSON") || error.message.includes("validation failed")) {
       res.status(502).json({

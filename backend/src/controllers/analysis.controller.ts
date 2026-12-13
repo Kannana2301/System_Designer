@@ -4,6 +4,7 @@ import { Project } from "../models/Project.js";
 import { Analysis } from "../models/Analysis.js";
 import { generateProjectAnalysis } from "../services/ai/analysis.service.js";
 import { AuthenticatedRequest } from "../middleware/auth.middleware.js";
+import { sendAIErrorResponse } from "../utils/aiErrorResponse.js";
 
 export const generateAnalysis = async (
   req: AuthenticatedRequest,
@@ -73,6 +74,8 @@ export const generateAnalysis = async (
     });
   } catch (error: any) {
     console.error("Generate analysis error:", error.message, error.stack);
+
+    if (sendAIErrorResponse(res, error)) return;
 
     if (error.message.includes("invalid JSON") || error.message.includes("validation failed")) {
       res.status(502).json({
