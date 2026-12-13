@@ -149,17 +149,19 @@ function ArchitectureCanvas({ projectId }: { projectId: string }) {
   const [editLabel, setEditLabel] = useState('');
   const [editTech, setEditTech] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const archNodes = project?.archNodes;
+  const archEdges = project?.archEdges;
 
   const labelToIndex = useMemo(() => {
     const map = new Map<string, number>();
-    project?.archNodes.forEach((n, i) => map.set(n.label, i));
+    archNodes?.forEach((n, i) => map.set(n.label, i));
     return map;
-  }, [project?.archNodes]);
+  }, [archNodes]);
 
   const sequenceNums = useMemo(() => {
-    if (!project) return {};
-    return calculateSequenceNumbers(project.archNodes, project.archEdges);
-  }, [project?.archNodes, project?.archEdges]);
+    if (!archNodes || !archEdges) return {};
+    return calculateSequenceNumbers(archNodes, archEdges);
+  }, [archNodes, archEdges]);
 
   const nodes: Node<ArchNodeData>[] = useMemo(() => {
     if (!project) return [];
@@ -561,13 +563,12 @@ export default function ArchitecturePage({
   const fetchArchitecture = useStore((s) => s.fetchArchitecture);
   const generateArchitecture = useStore((s) => s.generateArchitecture);
   const [loading, setLoading] = useState(false);
+  const archNodeCount = project?.archNodes.length;
 
   useEffect(() => {
-    if (!project) return;
-    if (project.archNodes.length === 0) {
-      fetchArchitecture(id);
-    }
-  }, [id, project?.archNodes.length]);
+    if (archNodeCount === undefined) return;
+    if (archNodeCount === 0) fetchArchitecture(id);
+  }, [id, archNodeCount, fetchArchitecture]);
 
   const handleRegenerate = async () => {
     setLoading(true);

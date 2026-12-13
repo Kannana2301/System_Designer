@@ -35,15 +35,16 @@ export default function RoadmapPage({
   const generateRoadmap = useStore((s) => s.generateRoadmap);
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(() => !project?.phases.length);
+  const phaseCount = project?.phases.length;
 
   useEffect(() => {
-    if (!project) return;
-    if (project.phases.length > 0) {
+    if (phaseCount === undefined) return;
+    if (phaseCount > 0) {
       setInitialLoading(false);
       return;
     }
     fetchRoadmap(id).finally(() => setInitialLoading(false));
-  }, [id, project?.phases.length]);
+  }, [id, phaseCount, fetchRoadmap]);
 
   if (!project) return <ProjectNotFound />;
 

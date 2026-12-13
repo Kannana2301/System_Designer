@@ -170,7 +170,7 @@ export default function SettingsPage({
           <DialogHeader>
             <DialogTitle>Delete Project?</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{project.name}"? This action cannot be undone
+              Are you sure you want to delete &quot;{project.name}&quot;? This action cannot be undone
               and all project data will be permanently lost.
             </DialogDescription>
           </DialogHeader>
